@@ -1,0 +1,24 @@
+[project]
+name = "ebx-studio"
+version = "0.1.0"
+description = "Battery charge/discharge control for ZKETECH EBC-X testers"
+requires-python = ">=3.13"
+dependencies = ["pyserial>=3.5", "PySide6-Essentials>=6.12", "pyqtgraph>=0.14"]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "ruff>=0.17"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_classes = []
+pythonpath = ["src", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ANN", "BLE", "S110"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]

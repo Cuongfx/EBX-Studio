@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.sqlite*
+dist/
+build/
+*.egg-info/
+
+# Kept on this computer only: makers' datasheets, personal profiles, working notes
+Bat_Spec/
+profiles/
+CLAUDE.md
+docs/*.md
+!docs/PROTOCOL.md
+!docs/TF_FORMAT.md
+docs/screenshots/
+docs/guide/*.html
