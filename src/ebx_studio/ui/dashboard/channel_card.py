@@ -2,14 +2,16 @@
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QContextMenuEvent, QResizeEvent
-from PySide6.QtWidgets import QFrame, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout
 
+from ebx_studio.core.protection import ChannelLimits
+from ebx_studio.core.run_types import RunStatus
 from ebx_studio.ui.channel_actions import ChannelActions
 from ebx_studio.ui.channel_state import SYMBOLS, ChannelState, state_color, state_style
 from ebx_studio.ui.context import Context
-from ebx_studio.ui.dashboard.sparkline import Sparkline
-from ebx_studio.ui.describe import amps, clock, cycle_text, progress
+from ebx_studio.ui.describe import amps, clock, cycle_text, progress, running_step
 from ebx_studio.ui.i18n.fault_text import fault_text
+from ebx_studio.ui.live_store import LiveChannel
 from ebx_studio.ui.widgets import button, clear, label, row
 
 
@@ -43,7 +45,11 @@ class ChannelCard(QFrame):
         self._strip = QFrame()
         self._strip.setFixedHeight(3)
         self._note = label("", wrap=True)
-        self._line = Sparkline(context.palette.voltage)
+        self._doing = label("", "muted")
+        # Its text is cut to the card, so it must not widen it.
+        self._doing.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._limits = label("", "muted")
+        self._total = label("", "section")
         self._buttons = row()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -53,9 +59,11 @@ class ChannelCard(QFrame):
         layout.addWidget(self._strip)
         layout.addLayout(row(self._voltage, None, self._current))
         layout.addLayout(row(self._program, None, self._step, self._clear))
-        layout.addLayout(row(self._cycle, None, self._amount))
-        layout.addWidget(self._line)
+        layout.addLayout(row(self._total, None, self._amount))
+        layout.addWidget(self._doing)
+        layout.addWidget(self._cycle)
         layout.addWidget(self._note)
+        layout.addWidget(self._limits)
         layout.addStretch()
         layout.addLayout(self._buttons)
         self.refresh()
@@ -76,9 +84,10 @@ class ChannelCard(QFrame):
             name = live.run.name
             passes = cycle_text(live.run.program, run.step_index, run.completed_passes)
             cycle = t("cycle", text=passes) if passes else ""
-            amount = f"{run.progress.capacity_ah:.3f} Ah  ·  {clock(run.progress.elapsed_s)}"
+            amount = clock(run.progress.elapsed_s)
         assigned = self._context.assignments.get(*self._key)
-        if assigned and self._actions.idle(*self._key) and assigned.name != name:
+        waiting = bool(assigned) and self._actions.idle(*self._key) and assigned.name != name
+        if waiting:
             name, step = t("assigned", name=assigned.name), ""
             cycle = amount = ""
         metrics = self._program.fontMetrics()
@@ -90,14 +99,51 @@ class ChannelCard(QFrame):
         self._program.setToolTip("\n".join(filter(None, (name, saved_as))))
         self._step.setText(step)
         self._cycle.setText(cycle)
+        self._cycle.setVisible(bool(cycle))
         self._amount.setText(amount)
         self._amount.setToolTip(t("this_step"))
-        self._line.show_trace(live.trace)
+        if waiting:
+            self._show_limits(assigned.limits)
+            self._show_run(None, live)
+        else:
+            self._show_limits(live.run.limits if live.run else None)
+            self._show_run(run, live)
         fault = run.fault if run else None
         self._note.setText(fault_text(fault, t.language) if fault else "")
         self._note.setVisible(fault is not None)
-        self._line.setVisible(fault is None)
+        self._doing.setVisible(fault is None)
         self._show_actions()
+
+    def _show_run(self, run: RunStatus | None, live: LiveChannel) -> None:
+        """What the step does and all the Ah moved since the start."""
+        t = self._context.texts
+        doing = running_step(live.run.program, run.step_index, t) if run and live.run else ""
+        metrics = self._doing.fontMetrics()
+        room = self.width() - 32
+        self._doing.setText(metrics.elidedText(doing, Qt.TextElideMode.ElideRight, room))
+        self._doing.setToolTip(doing)
+        self._total.setText(t("total_ah", ah=live.total_ah) if run else "")
+        self._total.setToolTip(t("tip.total_ah") if run else "")
+
+    def _show_limits(self, limits: ChannelLimits | None) -> None:
+        if limits is None:
+            self._limits.setText("")
+            self._limits.setToolTip("")
+            return
+        t = self._context.texts
+        both = dict.fromkeys((limits.charge_a, limits.discharge_a))
+        self._limits.setText(
+            f"Imax {'/'.join(f'{it:g}' for it in both)} A  ·  Vmax {limits.max_voltage_v:.2f} V"
+        )
+        self._limits.setToolTip(
+            t(
+                "run.limits",
+                low=limits.min_voltage_v,
+                high=limits.max_voltage_v,
+                charge=limits.charge_a,
+                discharge=limits.discharge_a,
+            )
+        )
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)

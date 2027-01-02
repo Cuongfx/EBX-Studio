@@ -97,6 +97,7 @@ class Application(QObject):
         self.window.restoreGeometry(old.saveGeometry())
         self.window.show_page("settings")
         self.window.show()
+        old.let_go()
         old.hide()
         old.deleteLater()
 
@@ -111,6 +112,7 @@ class Application(QObject):
         ):
             return
         self._closing = True
+        self.window.let_go()
         busy = QProgressDialog(t("quit.stopping"), "", 0, 0, self.window)
         busy.setCancelButton(None)
         busy.setWindowTitle("EBX Studio")
@@ -150,6 +152,7 @@ class Application(QObject):
         itself, for example for an update, so the runs can be resumed."""
         if not self._closing:
             self._closing = True
+            self.window.let_go()
             report = self.context.session.close(resumable=True)
             log.info("closed because Windows is ending: %s", report)
 

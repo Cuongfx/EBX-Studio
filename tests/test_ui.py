@@ -64,7 +64,7 @@ from ebx_studio.ui.program.ocv_editor import OcvEditor
 from ebx_studio.ui.program.pulse_editor import PulseEditor
 from ebx_studio.ui.program.template_dialog import TemplateDialog
 from ebx_studio.ui.program.tf_form import TfForm
-from ebx_studio.ui.results_table import ResultRow, _lines
+from ebx_studio.ui.results_table import Lines, ResultRow, ResultsTable
 from ebx_studio.ui.settings.cell_dialog import CellDialog
 from ebx_studio.ui.step_colors import step_color
 from ebx_studio.ui.theme import DARK, LIGHT
@@ -967,12 +967,19 @@ def test_a_running_pulse_is_one_step_everywhere(open_app, monkeypatch, tmp_path)
     assert all(len(value) <= 7 for line in lines[1:] for value in line.split(",")[7:9])
 
 
+def lines_of(results, program):
+    lines = Lines(program)
+    for result in results:
+        lines.add(result)
+    return lines.rows
+
+
 def test_segments_of_a_pulse_are_added_up():
     source = CurrentProfile(tuple(range(30)), (2.0,) * 30)
     pulse = PulseStep("wave", source, False, False, 10, 3.65, 2.0, repeats=2)
     program = expand(Program((RestStep(5), pulse, OCV), 4.0))
     results = [ResultRow(i, EndReason.CONDITION, 10, 1, 3, 3.2) for i in (0, 1, 2, 3, 1, 2, 5, 6)]
-    lines = [(name, row.capacity_ah) for name, row in _lines(results, program)]
+    lines = [(name, row.capacity_ah) for name, row in lines_of(results, program)]
     assert lines == [("1", 1), ("2", 3), ("2", 2), ("3.1", 1), ("3.2", 1)]
 
 
@@ -1012,8 +1019,39 @@ def test_the_cv_of_a_pulse_has_its_own_row():
     assert progress(program, 1, Texts("en")) == "Step 1/2 · 2/3"
     assert progress(program, 5, Texts("en")) == "Step 1/2 · CV"
     results = [ResultRow(i, EndReason.CUTOFF, 10, 1, 3, 3.2) for i in (0, 1, 2, 0, 5, 6)]
-    names = [(name, row.capacity_ah) for name, row in _lines(results, program)]
+    names = [(name, row.capacity_ah) for name, row in lines_of(results, program)]
     assert names == [("1", 3), ("1", 1), ("1 CV", 1), ("2", 1)]
+
+
+def test_results_that_come_one_by_one_look_as_if_read_at_once(qt):
+    source = CurrentProfile(tuple(range(30)), (2.0,) * 30)
+    pulse = PulseStep("w", source, False, True, 10, 3.65, 2.0, cv_cutoff=Amps(0.1))
+    program = expand(Program((pulse, RestStep(5)), 4.0))
+    results = [ResultRow(i, EndReason.CUTOFF, 10, 1, 3, 3.2) for i in (0, 1, 2, 0, 5, 6)]
+
+    def texts(table):
+        rows, columns = range(table.rowCount()), range(table.columnCount())
+        return [[table.item(row, column).text() for column in columns] for row in rows]
+
+    def at_once(rows, of=program):
+        table = ResultsTable(Texts("en"))
+        table.show_rows(rows, of)
+        return texts(table)
+
+    table = ResultsTable(Texts("en"))
+    for count in range(len(results) + 1):
+        table.show_rows(results[:count], program)
+        table.show_rows(results[:count], program)  # nothing new
+        assert texts(table) == at_once(results[:count])
+    other = [replace(row, capacity_ah=2) for row in results]
+    table.show_rows(other, program)  # another run with as many
+    assert texts(table) == at_once(other) != at_once(results)
+    table.show_rows(other[:2], program)  # and one with fewer
+    assert texts(table) == at_once(other[:2])
+    table.show_rows(other[:2], None)  # the program is not known any more
+    assert texts(table) == at_once(other[:2], None)
+    table.show_rows([], program)
+    assert table.rowCount() == 0
 
 
 def test_every_kind_of_step_has_its_own_color(open_app):
@@ -1184,7 +1222,7 @@ def test_cycles_and_time_are_shown_while_running(open_app, tmp_path):
     page, card = app.window._channel, app.window._dashboard._cards[tester, 0]
     overall = page._overall.text
     wait(lambda: overall().startswith("Chu kỳ 2/3") and "Còn khoảng" in overall())
-    assert card._cycle.text() == "Chu kỳ 2/3" and "Ah" in card._amount.text()
+    assert card._cycle.text() == "Chu kỳ 2/3" and "Ah" in card._total.text()
     wait(lambda: ended == [(tester, 0)])
     wait(lambda: page._results.rowCount() == 4)
     assert [page._results.item(n, 1).text() for n in range(4)] == ["1", "2", "3", ""]

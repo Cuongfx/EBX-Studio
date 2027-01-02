@@ -1,5 +1,7 @@
 """Programs run through the loop, the protocol and the simulated tester."""
 
+from dataclasses import replace
+
 import pytest
 from loop_bench import LIMITS, LoopBench
 
@@ -173,6 +175,24 @@ def test_tester_stopping_by_itself_too_early(bench):
     assert bench.faults == [FaultCode.STOPPED_EARLY]
 
 
+@pytest.mark.parametrize(
+    ("last_a", "last_v", "faults"),
+    [(3.70, 3.45, []), (3.95, 3.45, [FaultCode.STOPPED_EARLY])],
+)
+def test_reading_while_the_output_collapses(bench, last_a, last_v, faults):
+    """Seen on the real tester on 2027-01-01: 3.70 A, then 0.14 A at 3.356 V, then off."""
+    bench.start(Program((ChargeStep(Amps(4), 3.45, Amps(3.7)),)))
+    bench.run(3)
+    runner = bench.loop.runner(0)
+    assert runner.status.phase is Phase.RUNNING
+    now = bench.clock.now
+    seen = bench.samples()[-1].reading
+    for running, amps, volts in ((True, last_a, last_v), (False, 0.14, 3.356), (False, 0, 3.347)):
+        reading = replace(seen, running=running, current_abs_a=amps, voltage_v=volts)
+        runner._running(now, reading, None)
+    assert [fault.code for fault in runner._new_faults] == faults
+
+
 def test_wrong_current_is_noticed(bench):
     """The mistake from hardware step 6: an acknowledged start that kept 0.2 A."""
     bench.start(Program((discharge(1.0),)))
@@ -237,3 +257,20 @@ def test_jump_to_a_chosen_step(bench):
     bench.run(3)
     with pytest.raises(RunnerStateError):
         runner.jump_to(1)
+
+
+def test_a_cutoff_hit_before_any_reading_is_no_fault(bench):
+    """Near empty a large pulse reaches its cutoff at once: no reading shows a current."""
+    bench.cells[0].resistance_ohm = 0.1
+    bench.cells[0].soc = 0.06  # 2.95 V at rest: 1 A stays above 2.8 V, 3 A does not
+    bench.start(Program((discharge(1.0, 5), RestStep(2), discharge(3.0, 5), RestStep(2))))
+    assert bench.run_until_end().phase is Phase.FINISHED
+    assert not bench.faults
+    assert bench.results[2].reason is EndReason.CUTOFF
+
+
+def test_no_current_is_still_a_fault_well_above_the_cutoff(bench):
+    bench.start(Program((discharge(1.0, 5), RestStep(5), discharge(3.0, 5))))
+    bench.run(9)
+    bench.cells[0].resistance_ohm = 10.0  # a clip came off: it stops at once, far from empty
+    assert bench.run_until_end().fault.code is FaultCode.NO_CURRENT

@@ -39,6 +39,12 @@ class Bench:
         return reading
 
 
+@pytest.fixture(autouse=True)
+def no_real_ports(monkeypatch):
+    """The app looks for testers by itself: a test must never reach a real one."""
+    monkeypatch.setattr("serial.tools.list_ports.comports", list)
+
+
 @pytest.fixture
 def bench() -> Bench:
     return Bench()

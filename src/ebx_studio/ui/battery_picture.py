@@ -16,9 +16,10 @@ SLOWEST, FASTEST = 0.12, 0.75  # heights of the cell per second
 
 
 class BatteryPicture(QWidget):
-    def __init__(self, palette: Palette) -> None:
+    def __init__(self, palette: Palette, scale: float = 1.0) -> None:
         super().__init__()
-        self.setMinimumSize(160, 220)
+        self._scale = scale
+        self.setMinimumSize(round(160 * scale), round(220 * scale))
         self._palette = palette
         self._color = QColor(palette.muted)
         self._target = 0.0
@@ -69,9 +70,11 @@ class BatteryPicture(QWidget):
     def paintEvent(self, _: object) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        height = min(self.height() - 20.0, 560.0)
-        width = min(self.width() - 100.0, height * 0.5)
-        body = QRectF((self.width() - width) / 2, (self.height() - height) / 2 + 9, width, height)
+        painter.scale(self._scale, self._scale)
+        room_x, room_y = self.width() / self._scale, self.height() / self._scale
+        height = min(room_y - 20.0, 560.0)
+        width = min(room_x - 100.0, height * 0.5)
+        body = QRectF((room_x - width) / 2, (room_y - height) / 2 + 9, width, height)
         cap = QRectF(body.center().x() - width * 0.19, body.top() - 14, width * 0.38, 20)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(self._palette.muted))

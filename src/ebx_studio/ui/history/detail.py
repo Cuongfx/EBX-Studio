@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from ebx_studio.core.cycle_totals import cycle_totals, loops
@@ -15,7 +16,7 @@ from ebx_studio.ui.history.overlay_chart import CountAxis, Line, OverlayChart
 from ebx_studio.ui.history.run_colors import RunColors
 from ebx_studio.ui.i18n.fault_text import fault_text
 from ebx_studio.ui.results_table import ResultRow, ResultsTable
-from ebx_studio.ui.widgets import Choice, label, row
+from ebx_studio.ui.widgets import Choice, label, row, tell
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,8 @@ class RunData:
 
 
 class RunDetail(QWidget):
+    expand_requested = Signal(list)  # the ids of the runs
+
     def __init__(self, context: Context) -> None:
         super().__init__()
         self._context = context
@@ -44,7 +47,7 @@ class RunDetail(QWidget):
         self._loop = Choice()
         self._loop.currentIndexChanged.connect(self._show)
         self._note = label("", "muted", wrap=True)
-        self._chart = ElectricalChart(context.palette, t)
+        self._chart = ElectricalChart(context.palette, t, self._expand)
         self._overlay = OverlayChart(
             context.palette,
             t,
@@ -52,6 +55,7 @@ class RunDetail(QWidget):
             ClockAxis,
             clock,
             lambda volts, amps: f"{volts:.3f} V  {amps:+.3f} A",
+            on_expand=self._expand,
         )
         self._cycles = OverlayChart(
             context.palette,
@@ -61,6 +65,7 @@ class RunDetail(QWidget):
             lambda number: f"{t('col.cycle')} {number:.0f}",
             lambda out_ah, in_ah: t("history.cycle_values", out=out_ah, into=in_ah),
             dots=True,
+            on_expand=self._expand,
         )
         self._charts = QStackedWidget()
         self._charts.setMinimumHeight(260)
@@ -81,6 +86,12 @@ class RunDetail(QWidget):
     @property
     def run_ids(self) -> list[int]:
         return [run.id for run in self._runs]
+
+    def _expand(self) -> None:
+        if self._runs:
+            self.expand_requested.emit(self.run_ids)
+        else:
+            tell(self, self._context.texts, self._title.text())
 
     def clear(self, text: str = "") -> None:
         self._runs, self._data = [], {}

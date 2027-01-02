@@ -7,6 +7,8 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from ebx_studio.app.crash_log import record_crashes
+
 DEFAULT_FOLDER = Path.home() / "EBX-Studio-Data"
 
 
@@ -24,6 +26,7 @@ def main() -> int:
             )
         ],
     )
+    record_crashes(folder)
     # An error in the window must not end the tests that are running.
     sys.excepthook = lambda *error: logging.getLogger("ui").error("unhandled", exc_info=error)
 

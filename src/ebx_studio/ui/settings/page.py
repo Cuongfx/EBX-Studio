@@ -6,6 +6,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QScrollArea, QVBoxLayout, QWidget
 
 from ebx_studio.app.demo import DEMO_PREFIX, is_demo
+from ebx_studio.app.events import LinkState
 from ebx_studio.app.session import TesterConfig
 from ebx_studio.core.cell_profile import CellProfile
 from ebx_studio.device.profiles import EBC_X0510A
@@ -27,6 +28,7 @@ class SettingsPage(QWidget):
         super().__init__()
         self.setObjectName("page")
         self._context = context
+        self._switching = False  # a tester is being taken off its port
         t, settings = context.texts, context.settings.current
         language = Choice()
         for code, name in LANGUAGES.items():
@@ -73,6 +75,22 @@ class SettingsPage(QWidget):
         name = f"{self._context.texts('demo_name')} {demos + 1}"
         self._connect(SavedTester(name, f"{DEMO_PREFIX}{demos + 1}"))
 
+    @property
+    def switching(self) -> bool:
+        return self._switching
+
+    def add_found(self, port: str) -> None:
+        names = {tester.name for tester in self._saved_testers()}
+        number = next(n for n in range(1, len(names) + 2) if f"EBC-X {n}" not in names)
+        self._connect(SavedTester(f"EBC-X {number}", port))
+
+    def move_tester(self, tester: SavedTester, port: str, careful: bool = False) -> None:
+        """The same tester, now on another port. ``careful`` asks first if something runs."""
+        t = self._context.texts
+        question = t("settings.remove_tester.ask", name=tester.name)
+        if not careful or not self._context.store.active_runs() or ask(self, t, question, t("ok")):
+            self._disconnect(tester, SavedTester(tester.name, port))
+
     def _saved_testers(self) -> list[SavedTester]:
         return list(self._context.settings.current.testers)
 
@@ -102,18 +120,26 @@ class SettingsPage(QWidget):
 
     def _disconnect(self, tester: SavedTester, then: SavedTester | None = None) -> None:
         context = self._context
+        self._switching = True
+        link = context.store.link(tester.name)
+        may_be_on = link is LinkState.CONNECTED or context.store.active_runs(tester.name) > 0
 
         def removed(confirmed_off: bool) -> None:
+            self._switching = False
             context.store.forget_tester(tester.name)
             self._save_testers([other for other in self._saved_testers() if other != tester])
-            was_connected = context.store.link(tester.name) is not None
-            if not confirmed_off and was_connected:
+            # On its new port the app stops whatever is still on.
+            if not confirmed_off and may_be_on and then is None:
                 text = context.texts("quit.not_off", names=tester.name)
                 tell(self, context.texts, text, warning=True)
             if then is not None:
                 self._connect(then)
 
-        context.background.run(lambda: context.session.remove_tester(tester.name), removed)
+        def failed(error: Exception) -> None:
+            self._switching = False
+            tell(self, context.texts, f"{context.texts('error')}: {error}", warning=True)
+
+        context.background.run(lambda: context.session.remove_tester(tester.name), removed, failed)
 
     def _save_testers(self, testers: list[SavedTester]) -> None:
         store = self._context.settings

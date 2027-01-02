@@ -27,6 +27,24 @@ class CurrentWatch:
         return now - self._wrong_since >= MISMATCH_TIME_S
 
 
+class LoadSag:
+    """How far the load pulled the voltage down in the latest discharge of the run. It tells
+    whether the next one may have hit its cutoff before any reading showed a current."""
+
+    def __init__(self) -> None:
+        self._ohms = 0.0
+
+    def measured(self, command: Command, resting_v: float, on: ChannelReading) -> None:
+        if not isinstance(command, ChargeCommand) and on.current_abs_a > 0:
+            self._ohms = max(0.0, (resting_v - on.voltage_v) / on.current_abs_a)
+
+    def hides_cutoff(self, command: Command, resting: ChannelReading) -> bool:
+        if isinstance(command, ChargeCommand):
+            return False
+        under_load_v = resting.voltage_v - self._ohms * command.current_a
+        return under_load_v <= command.cutoff_v + CUTOFF_TOLERANCE_V
+
+
 def current_matches(command: Command, reading: ChannelReading) -> bool:
     tolerance_a = max(CURRENT_TOLERANCE_A, command.current_a * CURRENT_TOLERANCE_RATIO)
     error_a = reading.current_abs_a - command.current_a

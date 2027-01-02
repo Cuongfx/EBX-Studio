@@ -40,7 +40,7 @@ def look(path: Path, wanted: int | None, before: Followed | None) -> Look:
     try:
         runs = tuple(history.runs(RECENT_RUNS))
         run = _choose(runs, wanted)
-        return Look(runs, _follow(history, run, before) if run else None)
+        return Look(runs, follow(history, run, before) if run else None)
     finally:
         history.close()
 
@@ -53,7 +53,7 @@ def _choose(runs: Sequence[RunSummary], wanted: int | None) -> RunSummary | None
     return next(iter(running or runs), None)
 
 
-def _follow(history: History, run: RunSummary, before: Followed | None) -> Followed | None:
+def follow(history: History, run: RunSummary, before: Followed | None) -> Followed | None:
     if before is None or before.run.id != run.id:
         return _read_all(history, run)
     new = history.readings_after(run.id, before.latest.id if before.latest else 0)

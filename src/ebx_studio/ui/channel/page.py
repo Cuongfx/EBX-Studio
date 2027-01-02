@@ -4,9 +4,10 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
-from ebx_studio.core.cell_level import StepCharge, cell_level
+from ebx_studio.core.cell_level import StepCharge, cell_level, since_known
 from ebx_studio.core.run_types import END_PHASES, Phase
 from ebx_studio.storage.assignments import Assignment
+from ebx_studio.storage.history import latest_run
 from ebx_studio.ui.battery_picture import BatteryPicture
 from ebx_studio.ui.channel_actions import ChannelActions
 from ebx_studio.ui.channel_state import SYMBOLS, ChannelState, state_color, state_style
@@ -26,7 +27,7 @@ from ebx_studio.ui.i18n.fault_text import fault_text
 from ebx_studio.ui.live_store import LiveChannel, RunInfo
 from ebx_studio.ui.results_table import ResultRow, ResultsTable
 from ebx_studio.ui.step_colors import swatch
-from ebx_studio.ui.widgets import button, clear, label, panel, row
+from ebx_studio.ui.widgets import button, clear, label, panel, row, tell
 
 CELL_WIDTH = 200
 WIDTH_FOR_CELL = 960
@@ -46,6 +47,7 @@ _LONG = {"change": "change.long", "clear": "clear.long"}
 
 class ChannelPage(QWidget):
     closed = Signal()
+    expand_requested = Signal(list)  # the ids of the runs
 
     def __init__(self, context: Context, actions: ChannelActions) -> None:
         super().__init__()
@@ -64,7 +66,7 @@ class ChannelPage(QWidget):
         self._tiles = {name: label("–", "number") for name in _TILES}
         self._battery = BatteryPicture(context.palette)
         self._level_note = label("", "muted", wrap=True)
-        self._chart = ElectricalChart(context.palette, t)
+        self._chart = ElectricalChart(context.palette, t, self._expand)
         self._program = label("", "section", wrap=True)
         self._saved_as = label("", "muted", wrap=True)
         self._steps = QListWidget()
@@ -122,6 +124,21 @@ class ChannelPage(QWidget):
         self._refresh()
         self._battery.jump()
 
+    def _expand(self) -> None:
+        """After a restart the channel has no run until Start: then its latest saved one."""
+        run_id = self._context.store.channel(*self._key).run_id
+        if run_id is not None:
+            self.expand_requested.emit([run_id])
+            return
+        key, database = self._key, self._context.database
+        self._context.background.run(lambda: latest_run(database, key), self._expand_saved)
+
+    def _expand_saved(self, run_id: int | None) -> None:
+        if run_id is None:
+            tell(self, self._context.texts, self._context.texts("curves.no_runs"))
+        else:
+            self.expand_requested.emit([run_id])
+
     def _changed(self, tester: str, channel: int) -> None:
         if self._key == (tester, channel) and self.isVisible():
             self._refresh()
@@ -145,21 +162,7 @@ class ChannelPage(QWidget):
         trace = live.trace
         self._chart.show_data(trace.seconds, trace.voltage_v, trace.current_a, trace.breaks)
         self._show_program(live)
-        self._results.show_rows(
-            [
-                ResultRow(
-                    result.step_index,
-                    result.reason,
-                    result.progress.elapsed_s,
-                    result.progress.capacity_ah,
-                    result.progress.energy_wh,
-                    result.progress.voltage_v,
-                    result.completed_passes,
-                )
-                for result in live.results
-            ],
-            live.run.program if live.run else None,
-        )
+        self._results.show_rows(live.results, live.run.program if live.run else None, ResultRow.of)
         self._show_actions()
 
     def _show_numbers(self, live: LiveChannel) -> None:
@@ -197,7 +200,7 @@ class ChannelPage(QWidget):
         if run is not None and live.run is not None:
             ended = [
                 StepCharge(it.step_index, it.completed_passes, it.progress.capacity_ah, it.reason)
-                for it in live.results
+                for it in since_known(live.run.program, live.results)
             ]
             now = StepCharge(run.step_index, run.completed_passes, run.progress.capacity_ah)
             found = cell_level(live.run.program, ended, now)

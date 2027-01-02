@@ -9,7 +9,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
 from ebx_studio.__main__ import DEFAULT_FOLDER
-from ebx_studio.liveview.window import LiveWindow
+from ebx_studio.liveview.overview import OverviewWindow
 from ebx_studio.storage.settings import SettingsStore
 from ebx_studio.ui.i18n.texts import Texts
 from ebx_studio.ui.icon import app_icon
@@ -28,7 +28,7 @@ def main() -> int:
     app.setWindowIcon(app_icon())
     app.setFont(QFont(TEXT_FONT, 9))
     app.setStyleSheet(style_sheet(palette))
-    window = LiveWindow(folder, Texts(look.language), palette)
+    window = OverviewWindow(folder, Texts(look.language), palette)
     window.show()
     return app.exec()
 

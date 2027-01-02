@@ -1,5 +1,6 @@
 """Finished steps with their capacity and energy."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import Qt
@@ -8,7 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTab
 from ebx_studio.core.blocks import PulseStep
 from ebx_studio.core.cycles import cycles
 from ebx_studio.core.program import LoopStep, Position, Program
-from ebx_studio.core.run_types import EndReason
+from ebx_studio.core.run_types import EndReason, StepResult
 from ebx_studio.ui.describe import clock, in_pulse_cv
 from ebx_studio.ui.i18n.texts import Texts
 
@@ -25,11 +26,26 @@ class ResultRow:
     end_voltage_v: float
     completed_passes: dict[int, int] = field(default_factory=dict)
 
+    @classmethod
+    def of(cls, result: StepResult) -> "ResultRow":
+        done = result.progress
+        return cls(
+            result.step_index,
+            result.reason,
+            done.elapsed_s,
+            done.capacity_ah,
+            done.energy_wh,
+            done.voltage_v,
+            result.completed_passes,
+        )
+
 
 class ResultsTable(QTableWidget):
     def __init__(self, t: Texts) -> None:
         super().__init__(0, 7)
         self._t = t
+        self._lines = Lines(None)
+        self._first: object = None  # of the results shown, to notice another run
         headers = [
             t("col.step"),
             t("col.cycle"),
@@ -50,14 +66,32 @@ class ResultsTable(QTableWidget):
 
     def reset(self) -> None:
         self.setRowCount(0)
+        self._lines, self._first = Lines(None), None
 
-    def show_rows(self, results: list[ResultRow], program: Program | None) -> None:
-        """Only the last row can change; before it nothing does."""
-        rows = _lines(results, program)
+    def show_rows[T](
+        self,
+        results: Sequence[T],
+        program: Program | None,
+        as_row: Callable[[T], ResultRow] = lambda row: row,
+    ) -> None:
+        """Only the last row can change; before it nothing does. So only new results are
+        looked at: a day of pulses has tens of thousands."""
+        lines, first_result = self._lines, results[0] if results else None
+        if (
+            program != lines.program
+            or len(results) < lines.seen
+            or (lines.seen and first_result is not self._first and first_result != self._first)
+        ):
+            self.reset()
+            lines = self._lines = Lines(program)
+        self._first = first_result
+        if len(results) == lines.seen and lines.seen:
+            return
         loops = program is not None and any(isinstance(s, LoopStep) for s in program.listed)
         self.setColumnHidden(1, not loops)
-        if len(rows) < self.rowCount() or not rows:
-            self.setRowCount(0)
+        for result in results[lines.seen :]:
+            lines.add(as_row(result))
+        rows = lines.rows
         first = max(0, self.rowCount() - 1)
         self.setRowCount(len(rows))
         for number in range(first, len(rows)):
@@ -90,28 +124,33 @@ def _cycle(item: ResultRow, program: Program | None) -> str:
     return " > ".join(str(cycle.number) for cycle in found)
 
 
-def _lines(results: list[ResultRow], program: Program | None) -> list[tuple[str, ResultRow]]:
+class Lines:
     """A Pulse is one row for each time through its profile and one for its CV; the steps inside an
     OCV or HPPC step are numbered 3.1, 3.2 and so on."""
-    lines: list[tuple[str, ResultRow]] = []
-    before: Position | None = None
-    for item in results:
+
+    def __init__(self, program: Program | None) -> None:
+        self.program = program
+        self.rows: list[tuple[str, ResultRow]] = []
+        self.seen = 0  # results, of which a row may hold several
+        self._before: Position | None = None
+
+    def add(self, item: ResultRow) -> None:
+        self.seen += 1
+        program, rows = self.program, self.rows
         if program is None:
-            lines.append((str(item.step_index + 1), item))
-            continue
-        at = program.position(item.step_index)
+            rows.append((str(item.step_index + 1), item))
+            return
+        at, before = program.position(item.step_index), self._before
+        self._before = at
         if in_pulse_cv(program, item.step_index):
-            lines.append((f"{program.number(at.step)} CV", item))
-            before = at
-            continue
+            rows.append((f"{program.number(at.step)} CV", item))
+            return
         pulse = isinstance(program.listed[at.step], PulseStep)
         if pulse and before and before.step == at.step and before.part < at.part:
-            lines[-1] = (lines[-1][0], _sum(lines[-1][1], item))
+            rows[-1] = (rows[-1][0], _sum(rows[-1][1], item))
         else:
             name = str(program.number(at.step))
-            lines.append((name if pulse or at.parts == 1 else f"{name}.{at.part}", item))
-        before = at
-    return lines
+            rows.append((name if pulse or at.parts == 1 else f"{name}.{at.part}", item))
 
 
 def _sum(first: ResultRow, last: ResultRow) -> ResultRow:

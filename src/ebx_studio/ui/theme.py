@@ -128,6 +128,9 @@ QPushButton#primary {{ background: {p.action}; color: {p.action_ink}; border-col
     font-weight: 600; }}
 QPushButton#primary:disabled {{ background: {p.sunken}; color: {p.muted};
     border-color: {p.line}; }}
+QPushButton#tool {{ padding: 6px 10px; }}
+QPushButton#tool:checked {{ background: {p.action}; color: {p.action_ink};
+    border-color: {p.action}; }}
 QPushButton#danger {{ color: {p.danger}; border-color: {p.danger}; font-weight: 600; }}
 QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{ background: {p.surface};
     border: 1px solid {p.line}; border-radius: 6px; padding: 5px 8px; min-height: 18px;
@@ -149,13 +152,18 @@ QMenu::item {{ padding: 7px 28px 7px 14px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {p.action}; color: {p.action_ink}; }}
 QMenu::item:disabled {{ color: {p.muted}; background: transparent; }}
 QMenu::separator {{ height: 1px; background: {p.line}; margin: 5px 8px; }}
-QListWidget, QTableWidget {{ background: {p.surface}; border: 1px solid {p.line};
+QListWidget, QTableWidget, QTreeWidget {{ background: {p.surface}; border: 1px solid {p.line};
     border-radius: 8px; gridline-color: {p.line}; outline: none;
     alternate-background-color: {p.sunken}; }}
 QListWidget::item {{ padding: 8px 10px; border-bottom: 1px solid {p.line}; }}
 QListWidget::item:disabled {{ color: {p.muted}; }}
-QListWidget::item:selected, QTableWidget::item:selected {{ background: {p.sunken};
-    color: {p.ink}; }}
+QTreeWidget::item {{ padding: 5px 2px; }}
+QTreeWidget::indicator {{ width: 13px; height: 13px; border: 1px solid {p.muted};
+  border-radius: 3px; background: {p.surface}; }}
+QTreeWidget::indicator:checked {{ background: {p.action}; border-color: {p.action};
+  image: url({(ASSETS / "check.svg").as_posix()}); }}
+QListWidget::item:selected, QTableWidget::item:selected, QTreeWidget::item:selected {{
+    background: {p.sunken}; color: {p.ink}; }}
 QListWidget::item:selected {{ border-left: 3px solid {p.action}; }}
 QTableWidget::item {{ padding: 4px 8px; }}
 QHeaderView::section {{ background: {p.sunken}; color: {p.muted}; border: none;

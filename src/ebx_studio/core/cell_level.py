@@ -1,10 +1,10 @@
 """How full a cell is, as far as a run can tell."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from ebx_studio.core.program import ChargeStep, DischargeStep, Program, Step
-from ebx_studio.core.run_types import EndReason
+from ebx_studio.core.run_types import EndReason, StepResult
 
 
 @dataclass(frozen=True)
@@ -41,13 +41,29 @@ def cell_level(
     held_ah, known = (capacity_ah if first < 0 else 0.0), False
     for it, sign in zip(moved, signs, strict=True):
         held_ah = min(capacity_ah, max(0.0, held_ah + sign * it.capacity_ah))
-        if it.reason in (EndReason.CUTOFF, EndReason.ALREADY_AT_CUTOFF):
-            step = program.steps[it.step_index]
-            if isinstance(step, ChargeStep) and step.constant_voltage:
-                held_ah, known = capacity_ah, True
-            elif isinstance(step, DischargeStep):
-                held_ah, known = 0.0, True
+        full = _full_or_empty(program.steps[it.step_index], it.reason)
+        if full is not None:
+            held_ah, known = (capacity_ah if full else 0.0), True
     return CellLevel(held_ah / capacity_ah, known)
+
+
+def since_known(program: Program, results: Sequence[StepResult]) -> Sequence[StepResult]:
+    """Enough of ``results`` for ``cell_level``: from the last one that left the cell full or
+    empty. A day of pulses has tens of thousands, and the level is shown at every reading."""
+    for number in range(len(results) - 1, -1, -1):
+        result = results[number]
+        if _full_or_empty(program.steps[result.step_index], result.reason) is not None:
+            return results[number:]
+    return results
+
+
+def _full_or_empty(step: Step, reason: EndReason | None) -> bool | None:
+    """True is full, False is empty, None if the end of the step does not tell."""
+    if reason not in (EndReason.CUTOFF, EndReason.ALREADY_AT_CUTOFF):
+        return None
+    if isinstance(step, ChargeStep) and step.constant_voltage:
+        return True
+    return False if isinstance(step, DischargeStep) else None
 
 
 def _place(it: StepCharge) -> tuple[int, dict[int, int]]:

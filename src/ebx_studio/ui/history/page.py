@@ -23,6 +23,7 @@ _ENDED = (RunState.FINISHED, RunState.STOPPED_BY_USER, RunState.ERROR)
 
 class HistoryPage(QWidget):
     deleted = Signal()
+    expand_requested = Signal(list)
 
     def __init__(self, context: Context) -> None:
         super().__init__()
@@ -58,6 +59,7 @@ class HistoryPage(QWidget):
         self._table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._table.customContextMenuRequested.connect(self._open_menu)
         self._detail = RunDetail(context)
+        self._detail.expand_requested.connect(self.expand_requested)
         detail = QVBoxLayout()
         detail.addWidget(self._detail)
         body = QSplitter()

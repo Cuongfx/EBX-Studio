@@ -62,13 +62,13 @@ _ENDED = {
 
 
 class LiveWindow(QMainWindow):
-    def __init__(self, folder: Path, t: Texts, palette: Palette) -> None:
+    def __init__(self, folder: Path, t: Texts, palette: Palette, run_id: int | None = None) -> None:
         super().__init__()
         self._database = folder / "runs.sqlite"
         self._t = t
         self._palette = palette
         self._followed: Followed | None = None
-        self._wanted: int | None = None
+        self._wanted = run_id
         self._listed: list[tuple[int, str]] = []
         self._looking = False
         self._background = Background(self._failed)
@@ -273,7 +273,7 @@ class LiveWindow(QMainWindow):
             state = ChannelState.FAULT if run.fault else state_in(phase, current_a)
             word = t(f"state.{state.value}")
         quiet_s = self._quiet_s(followed)
-        mode = _charge_mode(followed) if state is ChannelState.CHARGING else ""
+        mode = charge_mode(followed) if state is ChannelState.CHARGING else ""
         self._state.setText(f"{SYMBOLS[state]}  {word}{mode}")
         self._state.setStyleSheet(state_style(state, self._palette))
         if run.fault:
@@ -283,7 +283,7 @@ class LiveWindow(QMainWindow):
         flowing = latest is not None and state in (ChannelState.CHARGING, ChannelState.DISCHARGING)
         most = max(map(abs, followed.curve.current_a), default=0.0) or 1.0
         flow = latest.current_a / most if flowing and not quiet_s else 0.0
-        found = _level(followed)
+        found = cell_level_of(followed)
         self._battery.show_state(
             found.fraction if found else 0.0, flow, state_color(state, self._palette)
         )
@@ -312,7 +312,7 @@ class LiveWindow(QMainWindow):
         self._warning.setVisible(bool(text))
 
 
-def _level(followed: Followed) -> CellLevel | None:
+def cell_level_of(followed: Followed) -> CellLevel | None:
     ended = [
         StepCharge(it.step_index, it.completed_passes, it.capacity_ah, it.reason)
         for it in followed.steps
@@ -322,7 +322,7 @@ def _level(followed: Followed) -> CellLevel | None:
     return cell_level(followed.program, ended, now)
 
 
-def _charge_mode(followed: Followed) -> str:
+def charge_mode(followed: Followed) -> str:
     """CV once the voltage is at its limit and the current has begun to fall."""
     latest, program = followed.latest, followed.program
     step = program.steps[latest.step_index]

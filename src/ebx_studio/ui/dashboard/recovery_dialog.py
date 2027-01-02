@@ -73,8 +73,6 @@ class RecoveryDialog(QDialog):
         context = self._context
 
         def restored(_: object) -> None:
-            info = RunInfo(run.name, run.program, run.limits, run.started_at, run.file_name)
-            register_run(context, run.id, info)
             context.restored[run.tester, run.channel] = run
             self._remove(entry)
 
@@ -85,6 +83,9 @@ class RecoveryDialog(QDialog):
         def load(past: Past | None = None) -> None:
             if past is not None:
                 context.store.set_past(run.id, past)
+            # Before its first reading comes, which may be sooner than ``restored``.
+            info = RunInfo(run.name, run.program, run.limits, run.started_at, run.file_name)
+            register_run(context, run.id, info)
             context.background.run(
                 lambda: context.session.load_interrupted(run.id), restored, failed
             )

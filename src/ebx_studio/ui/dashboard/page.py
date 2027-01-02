@@ -22,6 +22,7 @@ class DashboardPage(QWidget):
     add_tester_requested = Signal()
     add_demo_requested = Signal()
     restore_requested = Signal()
+    found_accepted = Signal()
 
     def __init__(self, context: Context, actions: ChannelActions) -> None:
         super().__init__()
@@ -42,6 +43,16 @@ class DashboardPage(QWidget):
         )
         self._banner.setObjectName("banner")
         self._banner.hide()
+        self._found_text = label()
+        self._found = panel(
+            row(
+                self._found_text,
+                None,
+                button(t("found.use"), self.found_accepted.emit, "primary", t("tester.warning")),
+            )
+        )
+        self._found.setObjectName("banner")
+        self._found.hide()
         self._area = content = SelectionArea()
         content.clicked.connect(self._clicked)
         content.double_clicked.connect(self._double_clicked)
@@ -63,6 +74,7 @@ class DashboardPage(QWidget):
         layout.setSpacing(12)
         hint = label(t("group.hint"), "muted")
         layout.addLayout(row(label(t("nav.dashboard"), "title"), None, hint))
+        layout.addWidget(self._found)
         layout.addWidget(self._banner)
         layout.addWidget(scroll)
         context.store.channel_changed.connect(self._refresh_card)
@@ -85,6 +97,11 @@ class DashboardPage(QWidget):
     def show_interrupted(self, count: int) -> None:
         self._banner_text.setText(self._context.texts("interrupted.banner", n=count))
         self._banner.setVisible(count > 0)
+
+    def show_found(self, text: str) -> None:
+        """A tester that is not in use yet; empty for none."""
+        self._found_text.setText(text)
+        self._found.setVisible(bool(text))
 
     # Selecting
 

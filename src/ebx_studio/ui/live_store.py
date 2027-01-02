@@ -95,6 +95,16 @@ class LiveChannel:
     started_at: datetime | None = None
     lasted_s: float = 0.0  # since the start, pauses included
     timeline: Timeline | None = None
+    finished_ah: float = 0.0  # moved by ``results``
+
+    @property
+    def total_ah(self) -> float:
+        """Charged and discharged Ah added up since the start; it never goes down."""
+        run = self.sample.run if self.sample else None
+        # The result of the last step is already in when a run finishes.
+        if run is None or run.phase is Phase.FINISHED:
+            return self.finished_ah
+        return self.finished_ah + run.progress.capacity_ah
 
 
 class LiveStore(QObject):
@@ -143,13 +153,14 @@ class LiveStore(QObject):
     def state(self, tester: str, channel: int) -> ChannelState:
         return state_of(self.channel(tester, channel).sample, self.link(tester))
 
-    def active_runs(self) -> int:
+    def active_runs(self, tester: str | None = None) -> int:
         """Runs that have not ended, whatever the state of the link."""
         return sum(
             live.sample is not None
             and live.sample.run is not None
             and live.sample.run.phase not in END_PHASES
-            for live in self._channels.values()
+            for (name, _), live in self._channels.items()
+            if tester in (None, name)
         )
 
     def _apply(self, tester: str, event: Event) -> None:
@@ -170,7 +181,9 @@ class LiveStore(QObject):
                     self.finished.emit(tester, event.channel)
                 self.channel_changed.emit(tester, event.channel)
             case StepFinished(_, channel, _, result):
-                self.channel(tester, channel).results.append(result)
+                live = self.channel(tester, channel)
+                live.results.append(result)
+                live.finished_ah += result.progress.capacity_ah
             case ChannelFaulted(_, channel, _, fault):
                 self.channel(tester, channel).faults.append(fault)
                 self.faulted.emit(tester, channel, fault)
@@ -183,6 +196,7 @@ class LiveStore(QObject):
             past = self._pasts.pop(event.run_id, None)
             live.trace = past.trace if past else Trace()
             live.results = past.results if past else []
+            live.finished_ah = sum(result.progress.capacity_ah for result in live.results)
             live.faults = []
             live.started_at = None
             live.lasted_s = 0.0

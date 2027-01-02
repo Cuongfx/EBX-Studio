@@ -51,6 +51,7 @@ class OverlayChart(QWidget):
         say_x: Callable[[float], str],
         say_values: Callable[[float, float], str],
         dots: bool = False,
+        on_expand: Callable[[], object] | None = None,
     ) -> None:
         super().__init__()
         self._say_x, self._say_values, self._dots = say_x, say_values, dots
@@ -68,7 +69,10 @@ class OverlayChart(QWidget):
         self._area.setBackground(palette.surface)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(row(self._where, None, self._all))
+        top = row(self._where, None, self._all)
+        if on_expand is not None:
+            top.addWidget(button(t("chart.expand"), on_expand, tip=t("tip.chart.expand")))
+        layout.addLayout(top)
         layout.addWidget(self._legend)
         layout.addWidget(self._area, 1)
         self._plots = [

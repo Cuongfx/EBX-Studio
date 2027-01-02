@@ -74,13 +74,31 @@ class History:
 
     def runs(self, limit: int = 2000, only: tuple[str, int] | None = None) -> list[RunSummary]:
         """The latest first; ``only`` is a tester and a channel."""
-        where = " WHERE runs.tester = ? AND runs.channel = ?" if only else ""
+        where = "WHERE runs.tester = ? AND runs.channel = ?" if only else ""
+        return self._summaries(where, (*(only or ()), limit))
+
+    def run(self, run_id: int) -> RunSummary | None:
+        """None if it was deleted."""
+        return next(iter(self._summaries("WHERE runs.id = ?", (run_id, 1))), None)
+
+    def started_with(self, run: RunSummary, within_s: float) -> list[RunSummary]:
+        """The same test on the channels of the same tester, this one included; of several on
+        one channel the nearest in time."""
+        at = run.started_at.timestamp()
+        where = "WHERE runs.tester = ? AND runs.name = ? AND abs(runs.started_at - ?) <= ?"
+        found = self._summaries(where, (run.tester, run.name, at, within_s, -1))
+        nearest: dict[int, RunSummary] = {}
+        for other in sorted(found, key=lambda it: abs(it.started_at - run.started_at)):
+            nearest.setdefault(other.channel, other)
+        return [nearest[channel] for channel in sorted(nearest)]
+
+    def _summaries(self, where: str, values: tuple[object, ...]) -> list[RunSummary]:
         rows = self._db.execute(
             "SELECT runs.*, faults.code, faults.actual, faults.limit_value FROM runs"
             " LEFT JOIN faults ON faults.id ="
             " (SELECT min(id) FROM faults WHERE run_id = runs.id)"
-            f"{where} ORDER BY runs.id DESC LIMIT ?",
-            (*(only or ()), limit),
+            f" {where} ORDER BY runs.id DESC LIMIT ?",
+            values,
         )
         return [
             RunSummary(
@@ -194,3 +212,12 @@ def _reading(row: sqlite3.Row) -> Reading:
 def read_passes(text: str) -> dict[int, int]:
     """JSON turns the step numbers into text."""
     return {int(index): passes for index, passes in json.loads(text).items()}
+
+
+def latest_run(path: Path, channel: tuple[str, int]) -> int | None:
+    """The id of the run last started on a channel of a tester."""
+    history = History(path)
+    try:
+        return next((run.id for run in history.runs(1, channel)), None)
+    finally:
+        history.close()

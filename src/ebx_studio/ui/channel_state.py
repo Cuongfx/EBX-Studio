@@ -56,15 +56,27 @@ _PHASES = {
 def state_of(sample: ChannelSampled | None, link: LinkState | None) -> ChannelState:
     if sample is None or link is not LinkState.CONNECTED:
         return ChannelState.DISCONNECTED
-    run = sample.run
-    if run is not None and run.fault is not None:
+    run, reading = sample.run, sample.reading
+    return state_now(
+        run.phase if run else None,
+        run is not None and run.fault is not None,
+        reading.voltage_v,
+        reading.current_a or 0.0,
+    )
+
+
+def state_now(
+    phase: Phase | None, has_fault: bool, voltage_v: float, current_a: float
+) -> ChannelState:
+    """Of a channel that is being read; ``phase`` is None without a run."""
+    if has_fault:
         return ChannelState.FAULT
-    if run is None or run.phase in (Phase.FINISHED, Phase.STOPPED):
-        if sample.reading.voltage_v < NO_CELL_V:
+    if phase in (None, Phase.FINISHED, Phase.STOPPED):
+        if voltage_v < NO_CELL_V:
             return ChannelState.EMPTY
-        if run is None:
+        if phase is None:
             return ChannelState.READY
-    return state_in(run.phase, sample.reading.current_a or 0.0)
+    return state_in(phase, current_a)
 
 
 def state_in(phase: Phase, current_a: float) -> ChannelState:

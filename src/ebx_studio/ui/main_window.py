@@ -15,6 +15,7 @@ from ebx_studio.core.faults import Fault
 from ebx_studio.ui.channel.page import ChannelPage
 from ebx_studio.ui.channel_actions import ChannelActions, Key
 from ebx_studio.ui.context import Context
+from ebx_studio.ui.curves.window import CurveWindow
 from ebx_studio.ui.dashboard.page import DashboardPage
 from ebx_studio.ui.dashboard.recovery_dialog import RecoveryDialog
 from ebx_studio.ui.dashboard.run_dialog import RunDialog
@@ -22,6 +23,7 @@ from ebx_studio.ui.history.page import HistoryPage
 from ebx_studio.ui.i18n.fault_text import fault_text
 from ebx_studio.ui.program.page import ProgramPage
 from ebx_studio.ui.settings.page import SettingsPage
+from ebx_studio.ui.tester_finder import Found, TesterFinder
 from ebx_studio.ui.widgets import ask, button, label, take_typed_number
 
 MESSAGE_MS = 15_000
@@ -63,13 +65,20 @@ class MainWindow(QMainWindow):
         self._dashboard.add_tester_requested.connect(self._settings.add_tester)
         self._dashboard.add_demo_requested.connect(self._settings.add_demo)
         self._dashboard.restore_requested.connect(self._offer_restore)
+        self._dashboard.found_accepted.connect(self._use_found)
         self._channel.closed.connect(self.show_dashboard)
         self._settings.testers_changed.connect(self._dashboard.rebuild)
         self._settings.cells_changed.connect(self._program.reload_cells)
         self._settings.look_changed.connect(self.look_changed)
         self._history.deleted.connect(self.refresh_interrupted)
+        self._curve_windows: list[CurveWindow] = []
+        self._channel.expand_requested.connect(self.open_curves)
+        self._history.expand_requested.connect(self.open_curves)
         context.store.faulted.connect(self._show_fault)
         context.store.orphan_stopped.connect(self._show_orphan)
+        self._found = Found()
+        self._finder = TesterFinder(context, self)
+        self._finder.searched.connect(self._show_found)
         self.refresh_interrupted()
 
     def show_dashboard(self) -> None:
@@ -97,6 +106,61 @@ class MainWindow(QMainWindow):
 
     def show_message(self, text: str) -> None:
         self.statusBar().showMessage(text, MESSAGE_MS)
+
+    def let_go(self) -> None:
+        """Before the testers are closed or another window takes the place of this one."""
+        self._finder.stop()
+        for window in list(self._curve_windows):
+            window.close()
+
+    def open_curves(self, run_ids: list[int]) -> None:
+        """No parent, so that it can lie behind this window or fill another screen."""
+        window = next((w for w in self._curve_windows if w.run_ids == run_ids), None)
+        if window is None:
+            window = CurveWindow(self._context, run_ids)
+            window.closed.connect(self._forget_curves)
+            self._curve_windows.append(window)
+        window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def _forget_curves(self) -> None:
+        window = self.sender()
+        self._curve_windows.remove(window)
+        window.deleteLater()
+
+    def _show_found(self, found: Found) -> None:
+        if self._settings.switching:
+            return
+        self._found = found
+        t, moved = self._context.texts, found.moved
+        if moved and not self._runs_on(moved.name):
+            port = found.ports[0]
+            self._dashboard.show_found("")
+            self._settings.move_tester(moved, port)
+            self.show_message(t("found.moved", name=moved.name, old=moved.port, port=port))
+        elif moved:
+            text = t("found.moved_running", name=moved.name, port=found.ports[0])
+            self._dashboard.show_found(text)
+        elif found.ports:
+            self._dashboard.show_found(t("found.new", port=found.ports[0]))
+        else:
+            self._dashboard.show_found("")
+
+    def _use_found(self) -> None:
+        found = self._found
+        if not found.ports or self._settings.switching:
+            return
+        self._dashboard.show_found("")
+        if found.moved:
+            self._settings.move_tester(found.moved, found.ports[0], careful=True)
+        else:
+            self._settings.add_found(found.ports[0])
+        self._found = Found()
+
+    def _runs_on(self, tester: str) -> bool:
+        return self._context.store.active_runs(tester) > 0
 
     def refresh_interrupted(self) -> None:
         def show(runs: list) -> None:

@@ -1,6 +1,6 @@
 """Voltage and current over time, as two charts with one time axis."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import pyqtgraph as pg
@@ -41,9 +41,14 @@ def with_gaps(
 
 
 def add_plot(
-    area: pg.GraphicsLayoutWidget, place: int, title: str, palette: Palette, axis: pg.AxisItem
+    area: pg.GraphicsLayoutWidget,
+    place: int,
+    title: str,
+    palette: Palette,
+    axis: pg.AxisItem,
+    view: pg.ViewBox | None = None,
 ) -> pg.PlotItem:
-    plot = area.addPlot(row=place, col=0, axisItems={"bottom": axis})
+    plot = area.addPlot(row=place, col=0, axisItems={"bottom": axis}, viewBox=view)
     plot.setTitle(title, color=palette.muted, size="9pt", justify="left")
     plot.showGrid(x=False, y=True, alpha=0.12)
     plot.setMenuEnabled(False)
@@ -58,7 +63,11 @@ def add_plot(
 
 
 class ElectricalChart(QWidget):
-    def __init__(self, palette: Palette, t: Texts) -> None:
+    """``on_expand`` adds the button that opens the window for curves."""
+
+    def __init__(
+        self, palette: Palette, t: Texts, on_expand: Callable[[], object] | None = None
+    ) -> None:
         super().__init__()
         self._t = t
         self._seconds = np.empty(0)
@@ -72,6 +81,8 @@ class ElectricalChart(QWidget):
         self._all = button(t("chart.all"), self.show_all)
         self._all.hide()
         top = row(self._readout, None, self._all)
+        if on_expand is not None:
+            top.addWidget(button(t("chart.expand"), on_expand, tip=t("tip.chart.expand")))
         layout.addLayout(top)
         layout.addWidget(self._area)
         self._plots = [

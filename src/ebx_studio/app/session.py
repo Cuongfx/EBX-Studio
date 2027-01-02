@@ -11,6 +11,8 @@ from pathlib import Path
 from ebx_studio.app.demo import is_demo, open_port
 from ebx_studio.app.events import Event
 from ebx_studio.app.instance_lock import InstanceLock
+from ebx_studio.app.live_feed import FILE_NAME as LIVE_FILE
+from ebx_studio.app.live_feed import LiveFeed
 from ebx_studio.app.recorder import Recorder
 from ebx_studio.app.tester_loop import TesterLoop
 from ebx_studio.app.watchdog_link import WatchdogLink
@@ -71,6 +73,8 @@ class Session:
         # Anything still open was cut short: a normal exit closes its runs.
         self._save(partial(_close_runs, state=RunState.INTERRUPTED))
         self._watchdog.start()
+        self._feed = LiveFeed(data_folder / LIVE_FILE)
+        self._feed.start()
         self._workers: dict[str, TesterWorker] = {}
         self._highest_deleted = 0
         for config in testers:
@@ -81,12 +85,15 @@ class Session:
     def add_tester(self, config: TesterConfig) -> None:
         if config.name in self._workers:
             raise ValueError(f"there already is a tester named {config.name}")
+        self._feed.add(config.name, config.port)
         self._workers[config.name] = worker = self._make_worker(config)
         worker.start()
 
     def remove_tester(self, name: str) -> bool:
         """Stops its outputs first. False if they were not confirmed off."""
-        return self._workers.pop(name).shutdown()
+        confirmed_off = self._workers.pop(name).shutdown()
+        self._feed.remove(name)
+        return confirmed_off
 
     # Runs
 
@@ -235,6 +242,7 @@ class Session:
         self._writer.post(partial(repository.keep_resumable, run_ids=cut_short))
         self._writer.post(partial(_close_runs, state=RunState.STOPPED_BY_USER))
         all_saved = self._writer.close()
+        self._feed.close()
         self._watchdog.close()
         self._lock.release()
         not_off = tuple(name for name, off in confirmed.items() if not off)
@@ -245,6 +253,7 @@ class Session:
 
         def emit(event: Event) -> None:
             recorder.handle(event)
+            self._feed.receive(config.name, event)
             try:
                 self._on_event(config.name, event)
             except Exception:  # a display problem must not stop a test

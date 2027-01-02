@@ -69,6 +69,8 @@ class ChannelRunner:
         self._on_since: float | None = None  # the time up to here has been counted
         self._stop_sent_at: float | None = None
         self._current_watch = output_check.CurrentWatch()
+        self._sag = output_check.LoadSag()
+        self._resting_v = 0.0  # just before the output was switched on
         self._stop_retry = StopRetry()
         self._results: list[StepResult] = []
         self._new_faults: list[Fault] = []
@@ -319,15 +321,19 @@ class ChannelRunner:
         if reading.current_abs_a > 0:
             self._phase = Phase.RUNNING
             self._last_on = reading
+            self._sag.measured(self._active_command, self._resting_v, reading)
             self._current_watch = output_check.CurrentWatch()
         elif gap is not None:
             self._add_fault(Violation(gap, 0, 0))
         elif now - self._start_sent_at >= TURN_ON_TIMEOUT_S:
             # A nearly full or empty cell may hit its cutoff before a reading shows it.
-            if output_check.reached_cutoff(self._active_command, reading):
+            command = self._active_command
+            if output_check.reached_cutoff(command, reading) or self._sag.hides_cutoff(
+                command, reading
+            ):
                 self._finish_step(EndReason.CUTOFF, self._cursor.step.goto_at_cutoff)
             else:
-                self._add_fault(Violation(FaultCode.NO_CURRENT, 0, self._active_command.current_a))
+                self._add_fault(Violation(FaultCode.NO_CURRENT, 0, command.current_a))
 
     def _running(self, now: float, reading: ChannelReading, gap: FaultCode | None) -> None:
         command = self._active_command
@@ -341,8 +347,10 @@ class ChannelRunner:
                 limit_v = output_check.cutoff_voltage(command)
                 self._add_fault(Violation(FaultCode.STOPPED_EARLY, last_on.voltage_v, limit_v))
             return
-        if reading.current_abs_a > 0:
+        # With the flag already clear the output is collapsing: not how the step ended.
+        if reading.running and reading.current_abs_a > 0:
             self._last_on = reading
+            self._sag.measured(command, self._resting_v, reading)
         progress = self._meter.progress
         step = self._cursor.step
         if violation := check_step(step.limits, progress):
@@ -380,6 +388,7 @@ class ChannelRunner:
                 return None
             self._phase = Phase.TURNING_ON
             self._start_sent_at = now
+            self._resting_v = reading.voltage_v
             self._last_on = None
             return StartAction(command)
         if isinstance(self._target, Phase):

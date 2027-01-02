@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, QSize
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from ebx_studio.storage.history import Curve
 from ebx_studio.ui.live_store import Trace
 
 MIN_SPAN_V = 0.02  # so that noise does not look like a change
@@ -16,13 +17,13 @@ class Sparkline(QWidget):
     def __init__(self, color: str) -> None:
         super().__init__()
         self._color = color
-        self._trace: Trace | None = None
+        self._trace: Trace | Curve | None = None
         self.setFixedHeight(34)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(120, 34)
 
-    def show_trace(self, trace: Trace) -> None:
+    def show_trace(self, trace: Trace | Curve) -> None:
         self._trace = trace
         self.update()
 

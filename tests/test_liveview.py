@@ -19,7 +19,7 @@ from ebx_studio.core.program import ChargeStep, DischargeStep, Program, RestStep
 from ebx_studio.core.protection import ChannelLimits
 from ebx_studio.core.run_types import EndReason, Phase, RunStatus, StepResult
 from ebx_studio.liveview.reader import look
-from ebx_studio.liveview.window import LiveWindow, _level
+from ebx_studio.liveview.window import LiveWindow, cell_level_of
 from ebx_studio.storage import database
 from ebx_studio.storage import run_repository as repository
 from ebx_studio.storage.run_repository import RunState
@@ -110,7 +110,7 @@ def test_a_running_test_comes_before_a_newer_one_that_ended(writer, tmp_path):
 def test_the_level_is_known_after_a_full_charge(writer):
     def now():
         found = look(writer.path, None, None).followed
-        return _level(found)
+        return cell_level_of(found)
 
     writer.reading(0, 8, ah=1)
     assert (now().fraction, now().known) == (0.25, False)

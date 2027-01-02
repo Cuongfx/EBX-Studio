@@ -68,6 +68,12 @@ def progress(program: Program, index: int, t: Texts) -> str:
     return f"{text} · {part}" if part else text
 
 
+def running_step(program: Program, index: int, t: Texts) -> str:
+    """The name of the listed step that runs, and what it does."""
+    step = program.listed[min(program.position(index).step, len(program.listed) - 1)]
+    return f"{step_name(step, t)}: {step_detail(step, t)}"
+
+
 def next_index(program: Program, checkpoint: Checkpoint) -> int:
     """The step a paused run goes on with; one past the last is the end."""
     if checkpoint.step_ended is None:
